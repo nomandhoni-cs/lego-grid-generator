@@ -1,0 +1,462 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>LEGO-Style Outline Pattern (Transparent SVG)</title>
+<style>
+  :root { color-scheme: light dark; }
+  body {
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, Arial, sans-serif;
+    margin: 0; padding: 16px; background: #101114; color: #e7e9ee;
+  }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  .panel {
+    display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    background: #171a1f; padding: 12px; border-radius: 10px; border: 1px solid #2a2f37;
+    margin-bottom: 12px;
+  }
+  label { font-size: 12px; opacity: 0.9; display: block; margin-bottom: 4px; }
+  input[type="number"], input[type="text"], input[type="color"] {
+    width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 8px;
+    border: 1px solid #2a2f37; background: #0f1216; color: #e7e9ee; font-size: 14px; outline: none;
+  }
+  input[type="range"] { width: 100%; }
+  .btnbar { display: flex; gap: 8px; flex-wrap: wrap; }
+  button {
+    appearance: none; border: 1px solid #2a2f37; background: #0f1216; color: #e7e9ee;
+    padding: 10px 14px; border-radius: 10px; cursor: pointer; font-weight: 600;
+  }
+  button.primary { background: #3662ff; border-color: #3662ff; }
+  button:hover { filter: brightness(1.08); }
+  #previewWrap {
+    background:
+      conic-gradient(#0f1116 25%, #101318 0 50%, #0f1116 0 75%, #101318 0) 0 0/16px 16px; /* checker to show transparency */
+    border: 1px solid #2a2f37; border-radius: 10px; padding: 12px; overflow: auto;
+    max-height: 75vh;
+  }
+  .hint { font-size: 12px; opacity: 0.7; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; }
+  .rowcol { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; }
+  .val { font-variant-numeric: tabular-nums; opacity: 0.9; }
+</style>
+</head>
+<body>
+  <h1>LEGO-Style Outline Pattern (Transparent SVG)</h1>
+
+  <div class="panel">
+    <div>
+      <label for="wStuds">Width (studs)</label>
+      <input id="wStuds" type="number" min="4" max="1024" value="64" />
+    </div>
+    <div>
+      <label for="hStuds">Height (studs)</label>
+      <input id="hStuds" type="number" min="4" max="1024" value="40" />
+    </div>
+    <div>
+      <label for="studPx">Stud size (px)</label>
+      <input id="studPx" type="number" min="4" max="160" value="24" />
+    </div>
+
+    <div>
+      <label for="density">Fill density <span class="val" id="densityVal">0.18</span></label>
+      <input id="density" type="range" min="0.02" max="0.70" step="0.01" value="0.18" />
+      <div class="hint">Fraction of cells to occupy. Lower = sparser (like your example).</div>
+    </div>
+
+    <div>
+      <label for="cluster">Clustering <span class="val" id="clusterVal">0.55</span></label>
+      <input id="cluster" type="range" min="0" max="1" step="0.01" value="0.55" />
+      <div class="hint">0 = scattered, 1 = bricks tend to touch and form shapes.</div>
+    </div>
+
+    <div>
+      <label for="bias">Larger bricks bias <span class="val" id="biasVal">0.15</span></label>
+      <input id="bias" type="range" min="-1" max="1" step="0.01" value="0.15" />
+      <div class="hint">-1 = tiny pieces, +1 = big ones.</div>
+    </div>
+
+    <div>
+      <label for="strokeColor">Stroke color</label>
+      <input id="strokeColor" type="color" value="#9aa4b2" />
+    </div>
+    <div>
+      <label for="strokeWidth">Stroke width (px)</label>
+      <input id="strokeWidth" type="number" min="0.2" max="8" step="0.1" value="1" />
+    </div>
+    <div>
+      <label for="strokeOpacity">Stroke opacity <span class="val" id="strokeOpacityVal">0.65</span></label>
+      <input id="strokeOpacity" type="range" min="0.05" max="1" step="0.01" value="0.65" />
+    </div>
+
+    <div>
+      <label for="seed">Seed (repeatable results)</label>
+      <input id="seed" type="text" placeholder="leave blank for random" class="mono" />
+    </div>
+  </div>
+
+  <div class="btnbar">
+    <button id="btnGenerate" class="primary">Generate</button>
+    <button id="btnDownload">Download SVG</button>
+    <button id="btnCopy">Copy SVG</button>
+    <button id="btnRandomSeed">Randomize Seed</button>
+  </div>
+
+  <div class="hint" style="margin:8px 0 12px;">
+    Exported SVG is transparent (no background). Lines are single-stroke grid outlines of the occupied studs.
+  </div>
+
+  <div id="previewWrap">
+    <div id="preview"></div>
+  </div>
+
+<script>
+/* ---------------- RNG ---------------- */
+function cyrb128(str) {
+  let h1 = 1779033703, h2 = 3144134277, h3 = 1013904242, h4 = 2773480762;
+  for (let i = 0, k; i < str.length; i++) {
+    k = str.charCodeAt(i);
+    h1 = h2 ^ Math.imul(h1 ^ k, 597399067);
+    h2 = h3 ^ Math.imul(h2 ^ k, 2869860233);
+    h3 = h4 ^ Math.imul(h3 ^ k, 951274213);
+    h4 = h1 ^ Math.imul(h4 ^ k, 2716044179);
+  }
+  h1 = Math.imul(h3 ^ (h1 >>> 18), 597399067);
+  h2 = Math.imul(h4 ^ (h2 >>> 22), 2869860233);
+  h3 = Math.imul(h1 ^ (h3 >>> 17), 951274213);
+  h4 = Math.imul(h2 ^ (h4 >>> 19), 2716044179);
+  return [(h1 ^ h2 ^ h3 ^ h4) >>> 0, (h2 ^ h1) >>> 0, (h3 ^ h1) >>> 0, (h4 ^ h1) >>> 0];
+}
+function sfc32(a, b, c, d) {
+  return function() {
+    a >>>= 0; b >>>= 0; c >>>= 0; d >>>= 0;
+    let t = (a + b) | 0;
+    a = b ^ (b >>> 9);
+    b = (c + (c << 3)) | 0;
+    c = (c << 21 | c >>> 11);
+    d = (d + 1) | 0;
+    t = (t + d) | 0;
+    c = (c + t) | 0;
+    return (t >>> 0) / 4294967296;
+  };
+}
+function makeRng(seedStr) {
+  if (!seedStr) seedStr = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  const s = cyrb128(seedStr);
+  const rand = sfc32(s[0], s[1], s[2], s[3]);
+  rand._seed = seedStr;
+  return rand;
+}
+function pickWeighted(rng, items, weights) {
+  let sum = 0; for (let w of weights) sum += w;
+  let r = rng() * sum;
+  for (let i = 0; i < items.length; i++) {
+    if (r < weights[i]) return items[i];
+    r -= weights[i];
+  }
+  return items[items.length - 1];
+}
+
+/* ---------------- Generator ---------------- */
+function generateOutlineSVG(opts) {
+  const {
+    wStuds, hStuds, studPx,
+    seed, density, cluster, largeBias,
+    stroke, strokeWidth, strokeOpacity
+  } = opts;
+
+  const rng = makeRng(seed);
+  const widthPx = wStuds * studPx;
+  const heightPx = hStuds * studPx;
+
+  const svgns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(svgns, "svg");
+  svg.setAttribute("xmlns", svgns);
+  svg.setAttribute("width", widthPx);
+  svg.setAttribute("height", heightPx);
+  svg.setAttribute("viewBox", `0 0 ${widthPx} ${heightPx}`);
+  svg.setAttribute("shape-rendering", "crispEdges");
+  // No background => transparent
+
+  // Occupancy grid
+  const occ = Array.from({ length: hStuds }, () => Array(wStuds).fill(false));
+  const occList = []; // list of occupied cells for clustering
+
+  // Allowed brick base sizes (studs)
+  const baseTypes = [
+    [1,1], [1,2], [1,3], [1,4], [1,6],
+    [2,2], [2,3], [2,4], [2,6],
+    [3,3]
+  ];
+
+  function areaWeight(area) {
+    const t = Math.max(-1, Math.min(1, largeBias));
+    if (t === 0) return 1;
+    if (t > 0) return Math.pow(area, 1 + t * 2.0);
+    return Math.pow(1 / area, 1 + (-t) * 2.0);
+  }
+
+  function canPlace(x, y, w, h) {
+    if (x < 0 || y < 0 || x + w > wStuds || y + h > hStuds) return false;
+    for (let yy = y; yy < y + h; yy++) {
+      for (let xx = x; xx < x + w; xx++) {
+        if (occ[yy][xx]) return false;
+      }
+    }
+    return true;
+  }
+
+  function occupy(x, y, w, h) {
+    for (let yy = y; yy < y + h; yy++) {
+      for (let xx = x; xx < x + w; xx++) {
+        occ[yy][xx] = true;
+        occList.push([xx, yy]);
+      }
+    }
+  }
+
+  function chooseSize() {
+    const cands = [];
+    const weights = [];
+    for (const [bw, bh] of baseTypes) {
+      const orients = (bw === bh) ? [[bw, bh]] : [[bw, bh], [bh, bw]];
+      for (const [w, h] of orients) {
+        cands.push([w, h]);
+        weights.push(areaWeight(w * h));
+      }
+    }
+    return pickWeighted(rng, cands, weights);
+  }
+
+  function tryPlaceNearExisting(w, h) {
+    if (occList.length === 0) return null;
+    const [cx, cy] = occList[Math.floor(rng() * occList.length)];
+    const ox = Math.floor(rng() * w);
+    const oy = Math.floor(rng() * h);
+    // slight random nudge to vary adjacency
+    const dx = (rng() < 0.5 ? -1 : 0);
+    const dy = (rng() < 0.5 ? -1 : 0);
+    const x = cx - ox + dx;
+    const y = cy - oy + dy;
+    if (canPlace(x, y, w, h)) return [x, y];
+    // try a few neighboring spots
+    const dirs = [[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]];
+    for (let i = 0; i < dirs.length; i++) {
+      const [sx, sy] = dirs[i];
+      const tx = x + sx, ty = y + sy;
+      if (canPlace(tx, ty, w, h)) return [tx, ty];
+    }
+    return null;
+  }
+
+  // Place bricks up to target density
+  const targetCells = Math.max(1, Math.floor(wStuds * hStuds * Math.max(0, Math.min(0.999, density))));
+  let placedCells = 0;
+  const maxAttempts = Math.max(5000, wStuds * hStuds * 40);
+  let attempts = 0;
+
+  while (placedCells < targetCells && attempts++ < maxAttempts) {
+    const [bw, bh] = chooseSize();
+    let pos = null;
+
+    if (rng() < cluster) {
+      pos = tryPlaceNearExisting(bw, bh);
+    }
+    if (!pos) {
+      // random position
+      const x = Math.floor(rng() * (wStuds - bw + 1));
+      const y = Math.floor(rng() * (hStuds - bh + 1));
+      if (canPlace(x, y, bw, bh)) pos = [x, y];
+    }
+
+    if (pos) {
+      occupy(pos[0], pos[1], bw, bh);
+      placedCells += bw * bh;
+    }
+  }
+
+  // Build edge grids (deduped unit segments)
+  const hEdges = Array.from({ length: hStuds + 1 }, () => new Uint8Array(wStuds)); // y: 0..h, x: 0..w-1
+  const vEdges = Array.from({ length: wStuds + 1 }, () => new Uint8Array(hStuds)); // x: 0..w, y: 0..h-1
+
+  for (let y = 0; y < hStuds; y++) {
+    for (let x = 0; x < wStuds; x++) {
+      if (!occ[y][x]) continue;
+      hEdges[y][x] = 1;         // top
+      hEdges[y + 1][x] = 1;     // bottom
+      vEdges[x][y] = 1;         // left
+      vEdges[x + 1][y] = 1;     // right
+    }
+  }
+
+  // Merge contiguous segments into a single path for fewer elements
+  let d = '';
+
+  // Horizontal lines
+  for (let y = 0; y <= hStuds; y++) {
+    let x = 0;
+    while (x < wStuds) {
+      if (hEdges[y][x]) {
+        let x0 = x;
+        while (x + 1 < wStuds && hEdges[y][x + 1]) x++;
+        const X1 = x0 * studPx, X2 = (x + 1) * studPx;
+        const Y = y * studPx;
+        d += `M${X1} ${Y}H${X2}`;
+      }
+      x++;
+    }
+  }
+
+  // Vertical lines
+  for (let x = 0; x <= wStuds; x++) {
+    let y = 0;
+    while (y < hStuds) {
+      if (vEdges[x][y]) {
+        let y0 = y;
+        while (y + 1 < hStuds && vEdges[x][y + 1]) y++;
+        const Y1 = y0 * studPx, Y2 = (y + 1) * studPx;
+        const X = x * studPx;
+        d += `M${X} ${Y1}V${Y2}`;
+      }
+      y++;
+    }
+  }
+
+  const path = document.createElementNS(svgns, "path");
+  path.setAttribute("d", d);
+  path.setAttribute("fill", "none");
+  path.setAttribute("stroke", stroke);
+  path.setAttribute("stroke-width", String(strokeWidth));
+  path.setAttribute("stroke-opacity", String(strokeOpacity));
+  path.setAttribute("stroke-linecap", "square");
+  path.setAttribute("stroke-linejoin", "miter");
+  path.setAttribute("vector-effect", "non-scaling-stroke");
+  svg.appendChild(path);
+
+  // Metadata
+  svg.setAttribute("data-seed", rng._seed);
+  svg.setAttribute("data-studs", `${wStuds}x${hStuds}`);
+  svg.setAttribute("data-studpx", `${studPx}`);
+  svg.setAttribute("data-density", `${density}`);
+  svg.setAttribute("data-cluster", `${cluster}`);
+  svg.setAttribute("data-bias", `${largeBias}`);
+
+  return svg;
+}
+
+/* ---------------- UI ---------------- */
+const elW = document.getElementById('wStuds');
+const elH = document.getElementById('hStuds');
+const elS = document.getElementById('studPx');
+const elDensity = document.getElementById('density');
+const elCluster = document.getElementById('cluster');
+const elBias = document.getElementById('bias');
+const elStrokeColor = document.getElementById('strokeColor');
+const elStrokeWidth = document.getElementById('strokeWidth');
+const elStrokeOpacity = document.getElementById('strokeOpacity');
+const elSeed = document.getElementById('seed');
+
+const densityVal = document.getElementById('densityVal');
+const clusterVal = document.getElementById('clusterVal');
+const biasVal = document.getElementById('biasVal');
+const strokeOpacityVal = document.getElementById('strokeOpacityVal');
+
+const preview = document.getElementById('preview');
+let currentSVG = null;
+
+function generateNow() {
+  const wStuds = Math.max(4, Math.min(1024, parseInt(elW.value || '64', 10)));
+  const hStuds = Math.max(4, Math.min(1024, parseInt(elH.value || '40', 10)));
+  const studPx = Math.max(4, Math.min(160, parseInt(elS.value || '24', 10)));
+  const density = parseFloat(elDensity.value || '0.18');
+  const cluster = parseFloat(elCluster.value || '0.55');
+  const bias = parseFloat(elBias.value || '0.0');
+  const stroke = elStrokeColor.value || '#9aa4b2';
+  const strokeWidth = parseFloat(elStrokeWidth.value || '1');
+  const strokeOpacity = parseFloat(elStrokeOpacity.value || '0.65');
+
+  const svg = generateOutlineSVG({
+    wStuds, hStuds, studPx,
+    seed: elSeed.value.trim(),
+    density, cluster, largeBias: bias,
+    stroke, strokeWidth, strokeOpacity
+  });
+
+  preview.innerHTML = '';
+  preview.appendChild(svg);
+  currentSVG = svg;
+
+  densityVal.textContent = density.toFixed(2);
+  clusterVal.textContent = cluster.toFixed(2);
+  biasVal.textContent = bias.toFixed(2);
+  strokeOpacityVal.textContent = strokeOpacity.toFixed(2);
+}
+
+function downloadSVG() {
+  if (!currentSVG) generateNow();
+  const serializer = new XMLSerializer();
+  let svgStr = serializer.serializeToString(currentSVG);
+  if (!svgStr.startsWith('<?xml')) {
+    svgStr = '<?xml version="1.0" encoding="UTF-8"?>\n' + svgStr;
+  }
+  const blob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const seed = (currentSVG.getAttribute('data-seed') || 'random').replace(/[^a-z0-9_-]+/gi, '-');
+  const studs = currentSVG.getAttribute('data-studs') || 'pattern';
+  a.href = url;
+  a.download = `lego-outline-${studs}-${seed}.svg`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+async function copySVG() {
+  if (!currentSVG) generateNow();
+  const serializer = new XMLSerializer();
+  let svgStr = serializer.serializeToString(currentSVG);
+  if (!svgStr.startsWith('<?xml')) {
+    svgStr = '<?xml version="1.0" encoding="UTF-8"?>\n' + svgStr;
+  }
+  try {
+    await navigator.clipboard.writeText(svgStr);
+    toast('SVG copied ✅');
+  } catch (e) {
+    toast('Clipboard permission denied ❌');
+  }
+}
+
+function toast(msg) {
+  const div = document.createElement('div');
+  div.textContent = msg;
+  div.style.position = 'fixed';
+  div.style.left = '50%';
+  div.style.bottom = '16px';
+  div.style.transform = 'translateX(-50%)';
+  div.style.background = '#222a36';
+  div.style.color = '#e7e9ee';
+  div.style.padding = '10px 14px';
+  div.style.borderRadius = '10px';
+  div.style.border = '1px solid #2a2f37';
+  div.style.zIndex = 9999;
+  document.body.appendChild(div);
+  setTimeout(() => div.remove(), 1600);
+}
+
+document.getElementById('btnGenerate').addEventListener('click', generateNow);
+document.getElementById('btnDownload').addEventListener('click', downloadSVG);
+document.getElementById('btnCopy').addEventListener('click', copySVG);
+document.getElementById('btnRandomSeed').addEventListener('click', () => {
+  elSeed.value = Math.random().toString(36).slice(2);
+  generateNow();
+});
+elDensity.addEventListener('input', () => densityVal.textContent = parseFloat(elDensity.value).toFixed(2));
+elCluster.addEventListener('input', () => clusterVal.textContent = parseFloat(elCluster.value).toFixed(2));
+elBias.addEventListener('input', () => biasVal.textContent = parseFloat(elBias.value).toFixed(2));
+elStrokeOpacity.addEventListener('input', () => strokeOpacityVal.textContent = parseFloat(elStrokeOpacity.value).toFixed(2));
+
+generateNow();
+</script>
+</body>
+</html>
